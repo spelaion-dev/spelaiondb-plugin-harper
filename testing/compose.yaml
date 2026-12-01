@@ -1,0 +1,35 @@
+# The tests' servers: Harper 5.4.3 (the official image, by digest), its operations API on 19925,
+# and the same behind TLS on 19443 (a certificate for harper.spelaion.test signed by
+# keys/ca.crt, from testing/gen-keys.sh). The image creates its super user from the environment:
+# `admin`, password `spelaion`, the way the tests log in. Bounded, as in SpelaionDB's
+# testing/docker: 768 MB, two worker threads. A heavy query can exhaust Node's heap and stop
+# the server (Harper does not stop a query whose client has gone): keep the tests' queries small.
+name: spelaion-plugin-harper
+
+services:
+  harper:
+    image: harperfast/harper@sha256:536395b37d39cd9bf7da3daaa5c2eb1bb0f8581bb21df8626007675e24cbb973
+    mem_limit: 768m
+    environment:
+      HDB_ADMIN_USERNAME: admin
+      HDB_ADMIN_PASSWORD: spelaion
+      THREADS_COUNT: "2"
+    ports:
+      - "127.0.0.1:19925:9925"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf -u admin:spelaion -H 'Content-Type: application/json' -d '{\"operation\":\"user_info\"}' http://127.0.0.1:9925/ -o /dev/null"]
+      interval: 3s
+      timeout: 10s
+      retries: 60
+
+  tls:
+    image: haproxy:3.2-alpine
+    mem_limit: 128m
+    depends_on:
+      harper:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:19443:2443"
+    volumes:
+      - ./tls/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+      - ./keys/server.pem:/usr/local/etc/haproxy/server.pem:ro
